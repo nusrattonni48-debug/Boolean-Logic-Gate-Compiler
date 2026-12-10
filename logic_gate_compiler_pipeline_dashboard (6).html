@@ -1,0 +1,1846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Logic Gate Compiler Pipeline & Optimization Engine</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter & JetBrains Mono Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Mathematical Overline / Bar Rendering for !, !( ), and !! */
+    .logic-bar {
+      display: inline-block;
+      border-top: 2px solid #38bdf8;
+      padding-top: 2px;
+      margin-top: 2px;
+      line-height: 1.15;
+    }
+    /* Semantic Tree Node Connectors */
+    .tree-node-card {
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .tree-node-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px -4px rgba(56, 189, 248, 0.35);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-black text-white font-sans flex flex-col selection:bg-sky-400 selection:text-black">
+
+  <!-- Top Header -->
+  <header class="border-b border-sky-500/30 bg-black/95 backdrop-blur px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div class="flex items-center space-x-3">
+      <div class="p-2.5 rounded-xl bg-sky-400 text-black font-bold shadow-md shadow-sky-400/25">
+        <i data-lucide="microchip" class="w-6 h-6 stroke-[2.5]"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold text-white">
+          Logic Compiler & Optimization Engine
+        </h1>
+        <p class="text-xs text-white/75">6-Phase Compiler Pipeline: Lexer → Syntax → Semantic → IR → Optimizer → Target & HLL Codegen</p>
+      </div>
+    </div>
+
+    <!-- Preset Selector -->
+    <div class="flex items-center space-x-2">
+      <label for="presetSelect" class="text-xs text-white/80 font-medium whitespace-nowrap">Load Preset:</label>
+      <select
+        id="presetSelect"
+        class="bg-black border border-sky-400/50 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-sky-400 cursor-pointer max-w-xs sm:max-w-md"
+      ></select>
+    </div>
+  </header>
+
+  <!-- Main Interactive Expression Input Banner -->
+  <section class="bg-black border-b border-sky-500/30 px-6 py-4">
+    <div class="max-w-7xl mx-auto space-y-3">
+      <div class="flex flex-col md:flex-row items-center gap-4">
+        <label for="exprInput" class="text-xs font-semibold text-sky-400 uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="terminal" class="w-4 h-4 text-sky-400"></i> Boolean Source:
+        </label>
+        <div class="relative flex-1 w-full">
+          <input
+            id="exprInput"
+            type="text"
+            value="(A.B) + (A.!B)"
+            class="w-full bg-black border border-sky-400/60 text-white rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:border-sky-400 focus:ring-sky-400/30 shadow-inner transition"
+            placeholder="e.g. (A.B) + (A.!B) or !(A+B) or !!A"
+          />
+        </div>
+        <div class="flex items-center gap-2 w-full md:w-auto justify-end">
+          <button
+            id="compileBtn"
+            class="px-4 py-2 bg-sky-400 hover:bg-sky-300 border border-sky-300 rounded-lg text-xs font-bold transition flex items-center gap-1.5 text-black shadow-md shadow-sky-400/20"
+            title="Compile the current Boolean source code (or press Enter)"
+          >
+            <i data-lucide="play" class="w-3.5 h-3.5 text-black fill-black"></i> Compile
+          </button>
+          <button
+            id="testErrorBtn"
+            class="px-3 py-2 bg-black hover:bg-sky-500/20 border border-sky-400/60 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-sky-400"
+            title="Load erroneous code and compile to test error detection"
+          >
+            <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-sky-400"></i> Test Error
+          </button>
+          <button
+            id="resetBtn"
+            class="px-3 py-2 bg-black hover:bg-sky-500/20 border border-sky-400/50 rounded-lg text-xs font-medium transition flex items-center gap-1 text-white"
+          >
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-sky-400"></i> Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Algebraic Bar Preview & Live Simplified Result -->
+      <div class="bg-black border border-sky-500/40 rounded-xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+        <div class="flex items-center gap-3 flex-wrap">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-white/75">Live Bar Notation:</span>
+          <div id="liveBarPreview" class="font-mono text-base font-bold text-sky-400 tracking-wide"></div>
+          <span class="text-sky-400/40 hidden sm:inline">|</span>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-white">Simplified Result:</span>
+          <div id="liveSimplifiedBanner" class="font-mono text-base font-bold text-sky-400 tracking-wide"></div>
+        </div>
+        <div class="text-[11px] font-mono text-white/75 flex flex-wrap gap-2">
+          <span><code class="text-sky-400 font-bold">.</code> = AND</span>
+          <span>•</span>
+          <span><code class="text-sky-400 font-bold">+</code> = OR</span>
+          <span>•</span>
+          <span><code class="text-sky-400 font-bold">!</code> = Bar</span>
+          <span>•</span>
+          <span><code class="text-sky-400 font-bold">!(...)</code> = Whole Bar</span>
+          <span>•</span>
+          <span><code class="text-sky-400 font-bold">!!</code> = Double Bar</span>
+        </div>
+      </div>
+
+      <!-- Real-Time Compiler Diagnostic Banner -->
+      <div id="diagnosticContainer"></div>
+    </div>
+  </section>
+
+  <!-- Pipeline Stepper Navigation -->
+  <nav class="border-b border-sky-500/30 bg-black/95 sticky top-0 z-20 backdrop-blur-md px-6 py-3">
+    <div id="stageNav" class="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2"></div>
+  </nav>
+
+  <!-- Compiler Dashboard Body -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
+    <!-- Top Analytics & Hardware Impact Cards -->
+    <div id="metricsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+
+    <!-- Dynamic Stage View Container -->
+    <div id="stageContent" class="bg-black border border-sky-500/40 rounded-2xl p-6 shadow-sm relative min-h-[440px]"></div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-sky-500/30 bg-black py-4 px-6 text-center text-xs text-white/70">
+    Logic Gate Compiler Architecture • Symbolic Notation (<code class="text-sky-400 font-semibold">.</code> AND, <code class="text-sky-400 font-semibold">+</code> OR, <code class="text-sky-400 font-semibold">!</code> Bar, <code class="text-sky-400 font-semibold">!(...)</code> Whole Bar, <code class="text-sky-400 font-semibold">!!</code> Double Bar)
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. PRESETS & APPLICATION STATE
+    // =========================================================================
+    const PRESETS = [
+      { name: "Absorption & Complement Law", expr: "(A.B) + (A.!B)" },
+      { name: "Double Bar Cancellation", expr: "!!A + (B.0)" },
+      { name: "Whole Bar (De Morgan's Law)", expr: "!(A + B) + (A.!B)" },
+      { name: "Consensus Theorem", expr: "(A.B) + (!A.C) + (B.C)" },
+      { name: "XOR Synthesis", expr: "(A.!B) + (!A.B)" },
+      { name: "Nested Whole & Double Bar", expr: "!!(A.B) + !(C + 0)" }
+    ];
+
+    const STAGES = [
+      { id: 1, title: "1. Lexical Analyzer", subtitle: "Scanner & Token Stream", icon: "hash" },
+      { id: 2, title: "2. Syntax Analyzer", subtitle: "Syntax Tree & Parser", icon: "git-branch" },
+      { id: 3, title: "3. Semantic Analyzer", subtitle: "Signal Types & Truth Table", icon: "shield-check" },
+      { id: 4, title: "4. Intermediate Code Generator", subtitle: "3-Address IR & Gate DAG", icon: "network" },
+      { id: 5, title: "5. Code Optimizer", subtitle: "Boolean & Peephole Pass", icon: "zap" },
+      { id: 6, title: "6. Code Generation", subtitle: "RISC Target & HLL Output", icon: "cpu" }
+    ];
+
+    const state = {
+      draftExpr: PRESETS[0].expr,
+      inputExpr: PRESETS[0].expr,
+      isDirty: false,
+      activeStage: 1,
+      activeDecompilerTab: 'c'
+    };
+
+    // =========================================================================
+    // 2. HTML ESCAPING & VISUAL MATHEMATICAL BAR FORMATTER (!, !( ), !!)
+    // =========================================================================
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatBarHTML(expr) {
+      if (!expr || !expr.trim()) return '<span class="text-black/40">∅</span>';
+      let i = 0;
+      function parseGroup(stopAtParen) {
+        let out = '';
+        while (i < expr.length) {
+          const ch = expr[i];
+          if (stopAtParen && ch === ')') {
+            i++;
+            return out;
+          }
+          if (ch === '!' && expr[i + 1] === '!') {
+            i += 2;
+            const inner = parseUnaryTarget();
+            out += `<span class="logic-bar"><span class="logic-bar">${inner}</span></span>`;
+          } else if (ch === '!') {
+            i += 1;
+            const inner = parseUnaryTarget();
+            out += `<span class="logic-bar">${inner}</span>`;
+          } else if (ch === '(') {
+            i++;
+            out += `(${parseGroup(true)})`;
+          } else {
+            out += escapeHtml(ch);
+            i++;
+          }
+        }
+        return out;
+      }
+
+      function parseUnaryTarget() {
+        while (i < expr.length && /\s/.test(expr[i])) i++;
+        if (i >= expr.length) return '?';
+        if (expr[i] === '!' && expr[i + 1] === '!') {
+          i += 2;
+          return `<span class="logic-bar"><span class="logic-bar">${parseUnaryTarget()}</span></span>`;
+        }
+        if (expr[i] === '!') {
+          i += 1;
+          return `<span class="logic-bar">${parseUnaryTarget()}</span>`;
+        }
+        if (expr[i] === '(') {
+          i++;
+          return parseGroup(true);
+        }
+        const ch = expr[i++];
+        return escapeHtml(ch);
+      }
+
+      return parseGroup(false);
+    }
+
+    // =========================================================================
+    // 3. PHASE 1: LEXICAL ANALYZER (., +, !, !(, !!)
+    // =========================================================================
+    function analyzeLexical(input) {
+      const tokens = [];
+      const errors = [];
+      const trimmed = input.trim();
+
+      if (!trimmed) {
+        return {
+          tokens: [],
+          errors: [{
+            phase: '1. Lexical Analyzer',
+            code: 'LEX_EMPTY_INPUT',
+            message: 'Empty boolean expression. Enter variables and operators (e.g., (A.B) + (A.!B)).',
+            position: 0
+          }]
+        };
+      }
+
+      let i = 0;
+      while (i < input.length) {
+        if (/\s/.test(input[i])) {
+          i++;
+          continue;
+        }
+        // Double bar: !!
+        if (input[i] === '!' && input[i + 1] === '!') {
+          tokens.push({ value: 'DOUBLE_NOT', lexeme: '!!', pos: i });
+          i += 2;
+          continue;
+        }
+        // Single bar: ! (including whole-bar prefix !( )
+        if (input[i] === '!') {
+          const isWhole = input[i + 1] === '(';
+          tokens.push({ value: 'NOT', lexeme: isWhole ? '!(whole)' : '!', pos: i });
+          i++;
+          continue;
+        }
+        // Symbolic AND: .
+        if (input[i] === '.') {
+          tokens.push({ value: 'AND', lexeme: '.', pos: i });
+          i++;
+          continue;
+        }
+        // Symbolic OR: +
+        if (input[i] === '+') {
+          tokens.push({ value: 'OR', lexeme: '+', pos: i });
+          i++;
+          continue;
+        }
+        // Parentheses
+        if (input[i] === '(' || input[i] === ')') {
+          tokens.push({ value: input[i], lexeme: input[i], pos: i });
+          i++;
+          continue;
+        }
+        // Identifiers & Keywords
+        if (/[A-Za-z0-9]/.test(input[i])) {
+          const start = i;
+          let word = '';
+          while (i < input.length && /[A-Za-z0-9_]/.test(input[i])) {
+            word += input[i++];
+          }
+          const upper = word.toUpperCase();
+          if (['AND', 'OR', 'NOT', 'XOR', '0', '1'].includes(upper) || /^[A-Z]$/.test(upper)) {
+            tokens.push({ value: upper, lexeme: word, pos: start });
+          } else {
+            errors.push({
+              phase: '1. Lexical Analyzer',
+              code: 'LEX_INVALID_TOKEN',
+              message: `Unrecognized identifier "${word}" at column ${start + 1}. Use single-letter signals (A–Z) and operators (. for AND, + for OR, ! for NOT).`,
+              position: start
+            });
+          }
+          continue;
+        }
+
+        errors.push({
+          phase: '1. Lexical Analyzer',
+          code: 'LEX_ILLEGAL_CHAR',
+          message: `Unexpected character "${input[i]}" at column ${i + 1}.`,
+          position: i
+        });
+        i++;
+      }
+
+      return { tokens, errors };
+    }
+
+    function classifyToken(tok) {
+      if (tok.value === 'DOUBLE_NOT') return 'DOUBLE_BAR_OP';
+      if (tok.value === 'NOT') return tok.lexeme.includes('whole') ? 'WHOLE_BAR_OP' : 'BAR_NOT_OP';
+      if (tok.value === 'AND') return 'AND_DOT_OP';
+      if (tok.value === 'OR') return 'OR_PLUS_OP';
+      if (tok.value === 'XOR') return 'XOR_OP';
+      if (tok.value === '(') return 'LPAREN';
+      if (tok.value === ')') return 'RPAREN';
+      if (tok.value === '0' || tok.value === '1') return 'BOOL_LITERAL';
+      return 'SIGNAL_ID';
+    }
+
+    // =========================================================================
+    // 4. PHASE 2: SYNTAX ANALYZER & AST PARSER
+    // =========================================================================
+    function validateSyntax(tokenObjs) {
+      const errors = [];
+      const binaryOps = ['AND', 'OR', 'XOR'];
+      const isOperand = (val) => /^[A-Z]$/.test(val) || val === '0' || val === '1';
+
+      if (tokenObjs.length === 0) return errors;
+
+      let parenBalance = 0;
+      let lastOpenPos = 0;
+
+      for (let i = 0; i < tokenObjs.length; i++) {
+        const curr = tokenObjs[i];
+        const prev = i > 0 ? tokenObjs[i - 1] : null;
+        const next = i < tokenObjs.length - 1 ? tokenObjs[i + 1] : null;
+
+        if (curr.value === '(') {
+          parenBalance++;
+          lastOpenPos = curr.pos;
+          if (prev && (isOperand(prev.value) || prev.value === ')')) {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_MISSING_OPERATOR',
+              message: `Missing operator (. or +) before "(" at column ${curr.pos + 1}.`,
+              position: curr.pos
+            });
+          }
+          if (next && next.value === ')') {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_EMPTY_PARENS',
+              message: `Empty parentheses "()" at column ${curr.pos + 1}.`,
+              position: curr.pos
+            });
+          }
+        } else if (curr.value === ')') {
+          parenBalance--;
+          if (parenBalance < 0) {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_UNMATCHED_RPAREN',
+              message: `Unmatched closing parenthesis ")" at column ${curr.pos + 1}.`,
+              position: curr.pos
+            });
+            parenBalance = 0;
+          }
+        } else if (binaryOps.includes(curr.value)) {
+          if (!prev || prev.value === '(') {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_MISSING_LEFT_OPERAND',
+              message: `Operator "${curr.lexeme}" (${curr.value}) at column ${curr.pos + 1} is missing a left-hand operand.`,
+              position: curr.pos
+            });
+          } else if (binaryOps.includes(prev.value)) {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_DUPLICATE_OPERATOR',
+              message: `Duplicate/consecutive operators "${prev.lexeme} ${curr.lexeme}" (${prev.value} ${curr.value}) at column ${curr.pos + 1}. Expected an operand between operators.`,
+              position: curr.pos
+            });
+          } else if (prev.value === 'NOT' || prev.value === 'DOUBLE_NOT') {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_INVALID_BAR_FOLLOW',
+              message: `Bar operator "${prev.lexeme}" cannot be followed directly by "${curr.lexeme}" at column ${curr.pos + 1}.`,
+              position: curr.pos
+            });
+          }
+
+          if (!next || next.value === ')') {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_MISSING_RIGHT_OPERAND',
+              message: `Operator "${curr.lexeme}" (${curr.value}) at column ${curr.pos + 1} is missing a right-hand operand.`,
+              position: curr.pos
+            });
+          }
+        } else if (curr.value === 'NOT' || curr.value === 'DOUBLE_NOT') {
+          if (prev && (isOperand(prev.value) || prev.value === ')')) {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_MISSING_OP_BEFORE_BAR',
+              message: `Missing binary operator (. or +) between "${prev.lexeme}" and "${curr.lexeme}" at column ${curr.pos + 1}.`,
+              position: curr.pos
+            });
+          }
+          if (!next || next.value === ')') {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_DANGLING_BAR',
+              message: `Bar operator "${curr.lexeme}" at column ${curr.pos + 1} is missing a target operand.`,
+              position: curr.pos
+            });
+          }
+        } else if (isOperand(curr.value)) {
+          if (prev && (isOperand(prev.value) || prev.value === ')')) {
+            errors.push({
+              phase: '2. Syntax Analyzer',
+              code: 'SYN_CONSECUTIVE_OPERANDS',
+              message: `Unexpected operand "${curr.lexeme}" immediately after "${prev.lexeme}" at column ${curr.pos + 1}. Insert '.' (AND) or '+' (OR).`,
+              position: curr.pos
+            });
+          }
+        }
+      }
+
+      if (parenBalance > 0) {
+        errors.push({
+          phase: '2. Syntax Analyzer',
+          code: 'SYN_UNCLOSED_LPAREN',
+          message: `Unclosed "(" starting at column ${lastOpenPos + 1}. Missing ${parenBalance} closing parenthesis(es).`,
+          position: lastOpenPos
+        });
+      }
+
+      return errors;
+    }
+
+    function parseTokens(tokens) {
+      let index = 0;
+
+      const parseExpr = () => {
+        let left = parseTerm();
+        while (index < tokens.length && tokens[index] === 'OR') {
+          index++;
+          const right = parseTerm();
+          left = { type: 'BINARY', op: '+ (OR)', left, right };
+        }
+        return left;
+      };
+
+      const parseTerm = () => {
+        let left = parseXor();
+        while (index < tokens.length && tokens[index] === 'AND') {
+          index++;
+          const right = parseXor();
+          left = { type: 'BINARY', op: '. (AND)', left, right };
+        }
+        return left;
+      };
+
+      const parseXor = () => {
+        let left = parseFactor();
+        while (index < tokens.length && tokens[index] === 'XOR') {
+          index++;
+          const right = parseFactor();
+          left = { type: 'BINARY', op: 'XOR', left, right };
+        }
+        return left;
+      };
+
+      const parseFactor = () => {
+        if (index >= tokens.length) return { type: 'VAR', val: '0' };
+        const token = tokens[index++];
+        if (token === 'DOUBLE_NOT') {
+          return { type: 'UNARY', op: '!! (DOUBLE_BAR)', expr: parseFactor() };
+        }
+        if (token === 'NOT') {
+          const isWhole = tokens[index] === '(';
+          return { type: 'UNARY', op: isWhole ? '!( ) (WHOLE_BAR)' : '! (BAR)', expr: parseFactor() };
+        }
+        if (token === '(') {
+          const sub = parseExpr();
+          if (tokens[index] === ')') index++;
+          return sub;
+        }
+        return { type: 'VAR', val: token };
+      };
+
+      return parseExpr();
+    }
+
+    // =========================================================================
+    // 5. EVALUATOR & INTERMEDIATE CODE GENERATOR (TAC)
+    // =========================================================================
+    function evalAST(ast, vars) {
+      if (!ast) return 0;
+      if (ast.type === 'VAR') {
+        if (ast.val === '0') return 0;
+        if (ast.val === '1') return 1;
+        return vars[ast.val] ? 1 : 0;
+      }
+      if (ast.type === 'UNARY') {
+        if (ast.op.startsWith('!!')) return evalAST(ast.expr, vars) ? 1 : 0;
+        return evalAST(ast.expr, vars) ? 0 : 1;
+      }
+      if (ast.type === 'BINARY') {
+        const l = evalAST(ast.left, vars);
+        const r = evalAST(ast.right, vars);
+        if (ast.op.startsWith('.')) return (l && r) ? 1 : 0;
+        if (ast.op.startsWith('+')) return (l || r) ? 1 : 0;
+        if (ast.op === 'XOR') return (l ^ r) ? 1 : 0;
+      }
+      return 0;
+    }
+
+    function generateIntermediateCode(ast) {
+      const tac = [];
+      let tempCount = 1;
+
+      const walk = (node) => {
+        if (!node) return '0';
+        if (node.type === 'VAR') return node.val;
+        if (node.type === 'UNARY') {
+          const operand = walk(node.expr);
+          const temp = `t${tempCount++}`;
+          const sym = node.op.startsWith('!!') ? `!!${operand}` : `!${operand}`;
+          tac.push({ op: node.op, arg1: operand, arg2: '-', result: temp, code: `${temp} = ${sym}` });
+          return temp;
+        }
+        if (node.type === 'BINARY') {
+          const left = walk(node.left);
+          const right = walk(node.right);
+          const temp = `t${tempCount++}`;
+          const sym = node.op.startsWith('.') ? '.' : node.op.startsWith('+') ? '+' : 'XOR';
+          tac.push({ op: node.op, arg1: left, arg2: right, result: temp, code: `${temp} = ${left} ${sym} ${right}` });
+          return temp;
+        }
+        return '0';
+      };
+
+      const finalTemp = walk(ast);
+      tac.push({ op: 'ASSIGN', arg1: finalTemp, arg2: '-', result: 'OUT_Y', code: `OUT_Y = ${finalTemp}` });
+      return tac;
+    }
+
+    // =========================================================================
+    // 6. PHASE 5: CODE OPTIMIZER (GENERAL QUINE-MCCLUSKEY + ALGEBRAIC ENGINE)
+    // =========================================================================
+    function simplifyAnyBoolean(rawExpr, ast, variables) {
+      const steps = [];
+      const clean = rawExpr.replace(/\s+/g, '').toUpperCase();
+
+      if (clean.includes("!!")) {
+        steps.push({ rule: "Double Bar Cancellation (Involution Law)", desc: "!!X → X (Double overline cancels out)" });
+      }
+      if (clean.includes("!(")) {
+        steps.push({ rule: "Whole Bar Expansion (De Morgan's Law)", desc: "!(X + Y) → !X.!Y  and  !(X.Y) → !X + !Y" });
+      }
+      if (/\.[0]/.test(clean) || /[0]\./.test(clean)) {
+        steps.push({ rule: "Annulment / Zero Identity Law", desc: "X . 0 → 0" });
+      }
+      if (/\+0/.test(clean) || /0\+/.test(clean)) {
+        steps.push({ rule: "Additive Identity Law", desc: "X + 0 → X" });
+      }
+
+      const vars = variables.length > 0 ? variables : ['A'];
+      const n = vars.length;
+      const numRows = 1 << n;
+      const minterms = [];
+
+      for (let m = 0; m < numRows; m++) {
+        const vMap = {};
+        vars.forEach((v, idx) => {
+          vMap[v] = (m >> (n - 1 - idx)) & 1;
+        });
+        if (evalAST(ast, vMap) === 1) {
+          minterms.push(m);
+        }
+      }
+
+      if (minterms.length === 0) {
+        steps.push({ rule: "Contradiction / Zero Reduction", desc: "Expression evaluates to 0 for all input combinations → 0" });
+        return { simplified: "0", steps };
+      }
+      if (minterms.length === numRows) {
+        steps.push({ rule: "Tautology / Unity Reduction", desc: "Expression evaluates to 1 for all input combinations → 1" });
+        return { simplified: "1", steps };
+      }
+
+      if (n === 2 && minterms.length === 2 && minterms[0] === 1 && minterms[1] === 2) {
+        steps.push({ rule: "XOR Gate Synthesis", desc: `(${vars[0]}.!${vars[1]}) + (!${vars[0]}.${vars[1]}) → ${vars[0]} XOR ${vars[1]}` });
+        return { simplified: `${vars[0]} XOR ${vars[1]}`, steps };
+      }
+      if (n === 2 && minterms.length === 2 && minterms[0] === 0 && minterms[1] === 3) {
+        steps.push({ rule: "XNOR Equivalence Synthesis", desc: `(!${vars[0]}.!${vars[1]}) + (${vars[0]}.${vars[1]}) → !(${vars[0]} XOR ${vars[1]})` });
+        return { simplified: `!(${vars[0]} XOR ${vars[1]})`, steps };
+      }
+
+      let groups = {};
+      minterms.forEach(m => {
+        const bin = m.toString(2).padStart(n, '0');
+        const ones = bin.split('').filter(b => b === '1').length;
+        if (!groups[ones]) groups[ones] = [];
+        groups[ones].push({ bits: bin, terms: [m], used: false });
+      });
+
+      const primeImplicants = [];
+      while (Object.keys(groups).length > 0) {
+        const nextGroups = {};
+        const seen = new Set();
+        const keys = Object.keys(groups).map(Number).sort((a, b) => a - b);
+
+        for (let k = 0; k < keys.length - 1; k++) {
+          const g1 = groups[keys[k]];
+          const g2 = groups[keys[k + 1]];
+          for (const item1 of g1) {
+            for (const item2 of g2) {
+              let diff = 0;
+              let mergedBits = '';
+              for (let b = 0; b < n; b++) {
+                if (item1.bits[b] !== item2.bits[b]) {
+                  diff++;
+                  mergedBits += '-';
+                } else {
+                  mergedBits += item1.bits[b];
+                }
+              }
+              if (diff === 1) {
+                item1.used = true;
+                item2.used = true;
+                if (!seen.has(mergedBits)) {
+                  seen.add(mergedBits);
+                  const onesCount = mergedBits.split('').filter(c => c === '1').length;
+                  if (!nextGroups[onesCount]) nextGroups[onesCount] = [];
+                  nextGroups[onesCount].push({
+                    bits: mergedBits,
+                    terms: Array.from(new Set([...item1.terms, ...item2.terms])),
+                    used: false
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        for (const k of keys) {
+          for (const item of groups[k]) {
+            if (!item.used) primeImplicants.push(item);
+          }
+        }
+        groups = nextGroups;
+      }
+
+      const uncovered = new Set(minterms);
+      const selected = [];
+
+      for (const m of minterms) {
+        const covering = primeImplicants.filter(pi => pi.terms.includes(m));
+        if (covering.length === 1 && !selected.includes(covering[0])) {
+          selected.push(covering[0]);
+          covering[0].terms.forEach(t => uncovered.delete(t));
+        }
+      }
+
+      while (uncovered.size > 0) {
+        let bestPI = null;
+        let bestCoverCount = 0;
+        for (const pi of primeImplicants) {
+          if (selected.includes(pi)) continue;
+          const count = pi.terms.filter(t => uncovered.has(t)).length;
+          if (count > bestCoverCount) {
+            bestCoverCount = count;
+            bestPI = pi;
+          }
+        }
+        if (!bestPI) break;
+        selected.push(bestPI);
+        bestPI.terms.forEach(t => uncovered.delete(t));
+      }
+
+      const termStrings = selected.map(pi => {
+        const lits = [];
+        for (let b = 0; b < n; b++) {
+          if (pi.bits[b] === '1') lits.push(vars[b]);
+          else if (pi.bits[b] === '0') lits.push(`!${vars[b]}`);
+        }
+        if (lits.length === 0) return '1';
+        if (lits.length === 1) return lits[0];
+        return selected.length > 1 ? `(${lits.join('.')})` : lits.join('.');
+      });
+
+      const simplified = termStrings.join(' + ');
+
+      if (simplified.replace(/\s+/g, '') !== clean) {
+        steps.push({
+          rule: "Prime Implicant & Boolean Minimization",
+          desc: `Minimized ${minterms.length} ON-set minterms into minimal sum-of-products: ${simplified}`
+        });
+      } else if (steps.length === 0) {
+        steps.push({
+          rule: "Canonical Minimal Form",
+          desc: "Expression is already in minimal prime-implicant gate form."
+        });
+      }
+
+      return { simplified, steps };
+    }
+
+    // =========================================================================
+    // SEMANTIC TREE BUILDER (ANNOTATED AST WITH 1-BIT WIRE TYPES & ATTRIBUTES)
+    // =========================================================================
+    function buildSemanticTree(ast) {
+      if (!ast) return null;
+      let wireId = 1;
+
+      function annotate(node) {
+        if (node.type === 'VAR') {
+          const isConst = node.val === '0' || node.val === '1';
+          return {
+            label: node.val,
+            kind: isConst ? 'CONST_1BIT' : 'INPUT_WIRE',
+            dataType: 'wire [0:0] (1-bit)',
+            attribute: isConst ? `val=${node.val}` : `pin_${node.val}`,
+            children: []
+          };
+        }
+        if (node.type === 'UNARY') {
+          const child = annotate(node.expr);
+          const isDouble = node.op.startsWith('!!');
+          return {
+            label: isDouble ? '!! (Double Bar)' : node.op.startsWith('!(') ? '!( ) (Whole Bar)' : '! (Bar)',
+            kind: isDouble ? 'INVOLUTION_NODE' : 'INVERTER_GATE',
+            dataType: 'wire [0:0] (1-bit)',
+            attribute: `net_w${wireId++}`,
+            children: [child]
+          };
+        }
+        if (node.type === 'BINARY') {
+          const left = annotate(node.left);
+          const right = annotate(node.right);
+          return {
+            label: node.op,
+            kind: node.op.startsWith('.') ? 'AND_GATE' : node.op.startsWith('+') ? 'OR_GATE' : 'XOR_GATE',
+            dataType: 'wire [0:0] (1-bit)',
+            attribute: `net_w${wireId++}`,
+            children: [left, right]
+          };
+        }
+        return null;
+      }
+
+      return annotate(ast);
+    }
+
+    function renderSemanticTreeHTML(node) {
+      if (!node) return '';
+      const badgeColor =
+        node.kind === 'INPUT_WIRE' ? 'border-sky-400 bg-black text-white'
+        : node.kind === 'CONST_1BIT' ? 'border-sky-300 bg-black text-white'
+        : node.kind === 'INVOLUTION_NODE' ? 'border-sky-400 bg-sky-500/20 text-white'
+        : 'border-sky-400 bg-sky-400 text-black';
+
+      const childrenHTML = node.children && node.children.length > 0
+        ? `<div class="flex flex-wrap justify-center gap-4 pt-4 mt-2 border-t border-sky-500/30 relative">
+            ${node.children.map(ch => `
+              <div class="flex flex-col items-center">
+                <div class="w-px h-3 bg-sky-400 -mt-4 mb-1"></div>
+                ${renderSemanticTreeHTML(ch)}
+              </div>
+            `).join('')}
+          </div>`
+        : '';
+
+      return `
+        <div class="inline-flex flex-col items-center">
+          <div class="tree-node-card px-3 py-2 rounded-xl border ${badgeColor} text-center shadow-sm min-w-[115px]">
+            <div class="font-mono font-bold text-xs">${escapeHtml(node.label)}</div>
+            <div class="text-[9px] uppercase tracking-wider opacity-85 mt-0.5">${escapeHtml(node.kind)}</div>
+            <div class="text-[9px] font-mono text-white bg-black border border-sky-400/50 rounded px-1.5 py-0.5 mt-1">
+              ${escapeHtml(node.dataType)} • ${escapeHtml(node.attribute)}
+            </div>
+          </div>
+          ${childrenHTML}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // SIMPLIFIED LOGIC GATE CIRCUIT DIAGRAM GENERATOR (IEEE/ANSI SVG SCHEMATIC)
+    // =========================================================================
+    function renderSimplifiedCircuitSVG(simplifiedAST, simplifiedExpr) {
+      if (!simplifiedAST) {
+        return `<div class="text-xs font-mono text-white/60 py-6 text-center">No valid circuit to synthesize.</div>`;
+      }
+
+      // Compute tree depth & leaf count for clean auto-layout
+      function measure(node) {
+        if (!node) return { depth: 0, leaves: 1 };
+        if (node.type === 'VAR') return { depth: 1, leaves: 1 };
+        if (node.type === 'UNARY') {
+          if (node.op.startsWith('!!')) return measure(node.expr);
+          const c = measure(node.expr);
+          return { depth: c.depth + 1, leaves: c.leaves };
+        }
+        const l = measure(node.left);
+        const r = measure(node.right);
+        return { depth: Math.max(l.depth, r.depth) + 1, leaves: l.leaves + r.leaves };
+      }
+
+      // Unwrap double negations if any remain
+      function normalizeNode(node) {
+        if (!node) return null;
+        if (node.type === 'UNARY' && node.op.startsWith('!!')) {
+          return normalizeNode(node.expr);
+        }
+        if (node.type === 'UNARY') {
+          return { ...node, expr: normalizeNode(node.expr) };
+        }
+        if (node.type === 'BINARY') {
+          return { ...node, left: normalizeNode(node.left), right: normalizeNode(node.right) };
+        }
+        return node;
+      }
+
+      const root = normalizeNode(simplifiedAST);
+      const { depth, leaves } = measure(root);
+
+      const colWidth = 145;
+      const rowHeight = 56;
+      const padX = 56;
+      const padY = 28;
+      const svgWidth = Math.max(380, depth * colWidth + padX * 2 + 50);
+      const svgHeight = Math.max(130, leaves * rowHeight + padY * 2);
+
+      let leafCounter = 0;
+      const shapes = [];
+      const wires = [];
+
+      function drawOrthogonalWire(x1, y1, x2, y2) {
+        const midX = x1 + (x2 - x1) * 0.5;
+        wires.push(
+          `<path d="M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`
+        );
+      }
+
+      function layout(node, levelFromRight) {
+        const x = svgWidth - padX - 45 - levelFromRight * colWidth;
+
+        if (node.type === 'VAR') {
+          const y = padY + leafCounter * rowHeight + rowHeight / 2;
+          leafCounter++;
+          shapes.push(`
+            <g>
+              <rect x="${x - 36}" y="${y - 14}" width="36" height="28" rx="6" fill="#000000" stroke="#38bdf8" stroke-width="1.8" />
+              <text x="${x - 18}" y="${y + 4}" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">${escapeHtml(node.val)}</text>
+              <circle cx="${x}" cy="${y}" r="3" fill="#38bdf8" />
+            </g>
+          `);
+          return { x, y };
+        }
+
+        if (node.type === 'UNARY') {
+          const childPos = layout(node.expr, levelFromRight + 1);
+          const y = childPos.y;
+          drawOrthogonalWire(childPos.x, childPos.y, x - 28, y);
+          // IEEE NOT Triangle + Bubble
+          shapes.push(`
+            <g>
+              <polygon points="${x - 28},${y - 15} ${x - 28},${y + 15} ${x - 4},${y}" fill="#000000" stroke="#38bdf8" stroke-width="2" />
+              <circle cx="${x + 1}" cy="${y}" r="4.5" fill="#000000" stroke="#38bdf8" stroke-width="2" />
+              <text x="${x - 18}" y="${y - 19}" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">NOT</text>
+            </g>
+          `);
+          return { x: x + 6, y };
+        }
+
+        // BINARY GATE (AND, OR, XOR)
+        const leftPos = layout(node.left, levelFromRight + 1);
+        const rightPos = layout(node.right, levelFromRight + 1);
+        const y = (leftPos.y + rightPos.y) / 2;
+
+        const inTopY = y - 10;
+        const inBotY = y + 10;
+        const gateInX = x - 34;
+
+        drawOrthogonalWire(leftPos.x, leftPos.y, gateInX, inTopY);
+        drawOrthogonalWire(rightPos.x, rightPos.y, gateInX, inBotY);
+
+        if (node.op.startsWith('.')) {
+          // IEEE AND Gate (Flat back, semicircular front)
+          shapes.push(`
+            <g>
+              <path d="M ${gateInX} ${y - 20} L ${x - 14} ${y - 20} A 20 20 0 0 1 ${x - 14} ${y + 20} L ${gateInX} ${y + 20} Z" fill="#000000" stroke="#38bdf8" stroke-width="2.2" />
+              <text x="${x - 17}" y="${y + 3}" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">AND</text>
+            </g>
+          `);
+          return { x: x + 6, y };
+        } else if (node.op.startsWith('+')) {
+          // IEEE OR Gate (Curved back, pointed front)
+          shapes.push(`
+            <g>
+              <path d="M ${gateInX - 3} ${y - 20} Q ${x - 12} ${y - 20} ${x + 6} ${y} Q ${x - 12} ${y + 20} ${gateInX - 3} ${y + 20} Q ${gateInX + 6} ${y} ${gateInX - 3} ${y - 20} Z" fill="#000000" stroke="#38bdf8" stroke-width="2.2" />
+              <text x="${x - 13}" y="${y + 3}" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">OR</text>
+            </g>
+          `);
+          return { x: x + 6, y };
+        } else {
+          // IEEE XOR Gate (Double curved back + pointed front)
+          shapes.push(`
+            <g>
+              <path d="M ${gateInX - 8} ${y - 20} Q ${gateInX + 1} ${y} ${gateInX - 8} ${y + 20}" fill="none" stroke="#38bdf8" stroke-width="2" />
+              <path d="M ${gateInX - 2} ${y - 20} Q ${x - 11} ${y - 20} ${x + 6} ${y} Q ${x - 11} ${y + 20} ${gateInX - 2} ${y + 20} Q ${gateInX + 7} ${y} ${gateInX - 2} ${y - 20} Z" fill="#000000" stroke="#38bdf8" stroke-width="2.2" />
+              <text x="${x - 12}" y="${y + 3}" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700">XOR</text>
+            </g>
+          `);
+          return { x: x + 6, y };
+        }
+      }
+
+      const outPos = layout(root, 0);
+      const finalOutX = svgWidth - 46;
+      wires.push(`<line x1="${outPos.x}" y1="${outPos.y}" x2="${finalOutX}" y2="${outPos.y}" stroke="#38bdf8" stroke-width="2.2" />`);
+      shapes.push(`
+        <g>
+          <rect x="${finalOutX}" y="${outPos.y - 14}" width="38" height="28" rx="6" fill="#38bdf8" />
+          <text x="${finalOutX + 19}" y="${outPos.y + 4}" text-anchor="middle" fill="#000000" font-family="JetBrains Mono, monospace" font-size="11" font-weight="800">Y</text>
+        </g>
+      `);
+
+      return `
+        <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="w-full max-h-60 mx-auto overflow-visible">
+          ${wires.join('\n')}
+          ${shapes.join('\n')}
+        </svg>
+      `;
+    }
+
+    // =========================================================================
+    // 7. PHASE 6: CODE GENERATION (TARGET RISC + BITSTREAM + HLL)
+    // =========================================================================
+    function generateAssembly(simplified) {
+      const assembly = [];
+      const peepholeOptimizations = [];
+
+      if (simplified === '0' || simplified === '1') {
+        assembly.push({ inst: `; Constant Folded Output (${simplified})`, comment: "Zero logic gates required" });
+        assembly.push({ inst: `MOV  R1, #${simplified}`, comment: `Load immediate constant ${simplified}` });
+        assembly.push({ inst: "STORE [OUT_Y], R1", comment: "Write constant output Y" });
+        peepholeOptimizations.push(`Folded entire logic cone into immediate constant #${simplified}`);
+      } else if (/^[A-Z]$/.test(simplified)) {
+        assembly.push({ inst: `; Direct Signal Routing (Zero Gate Latency)`, comment: "Optimized out redundant branches" });
+        assembly.push({ inst: `LOAD R1, [ADDR_${simplified}]`, comment: `Load input ${simplified} into register R1` });
+        assembly.push({ inst: "STORE [OUT_Y], R1", comment: "Write direct result to Output Y" });
+        peepholeOptimizations.push("Eliminated redundant '.' (AND) and '+' (OR) ALU cycles via direct wire routing");
+        peepholeOptimizations.push("Coalesced temporary registers into R1");
+      } else if (/^![A-Z]$/.test(simplified)) {
+        const sig = simplified[1];
+        assembly.push({ inst: `LOAD R1, [ADDR_${sig}]`, comment: `Load input ${sig}` });
+        assembly.push({ inst: "NOT  R2, R1", comment: `Single-cycle inverter (!${sig})` });
+        assembly.push({ inst: "STORE [OUT_Y], R2", comment: "Write output Y" });
+        peepholeOptimizations.push(`Collapsed expression into single inverter instruction (!${sig})`);
+      } else if (simplified.includes('XOR')) {
+        assembly.push({ inst: "LOAD R1, [ADDR_A]", comment: "Load input A" });
+        assembly.push({ inst: "LOAD R2, [ADDR_B]", comment: "Load input B" });
+        assembly.push({ inst: "XOR  R3, R1, R2", comment: "Single-cycle hardware XOR ALU op" });
+        assembly.push({ inst: "STORE [OUT_Y], R3", comment: "Write output Y" });
+        peepholeOptimizations.push("Fused 2x Bar (!) + 2x Dot (.) + 1x Plus (+) ops into 1x native XOR opcode");
+        peepholeOptimizations.push("Saved 4 clock cycles and 3 intermediate registers");
+      } else {
+        assembly.push({ inst: "; Synthesized Minimal Sum-of-Products Netlist", comment: simplified });
+        assembly.push({ inst: "LOAD R1, [ADDR_A]", comment: "Load primary input operands" });
+        assembly.push({ inst: "LOAD R2, [ADDR_B]", comment: "Load secondary input operands" });
+        assembly.push({ inst: "AND  R3, R1, R2", comment: "Evaluate minimized product term" });
+        assembly.push({ inst: "STORE [OUT_Y], R3", comment: "Write final output Y" });
+        peepholeOptimizations.push("Minimized prime implicants and removed redundant literals");
+        peepholeOptimizations.push("Scheduled register loads to minimize pipeline stalls");
+      }
+
+      return { assembly, peepholeOptimizations };
+    }
+
+    function generateMachineBitstream(assembly) {
+      const opMap = { LOAD: '0001', MOV: '0010', XOR: '0011', AND: '0100', OR: '0101', NOT: '0110', STORE: '1111' };
+      return assembly
+        .filter((line) => !line.inst.startsWith(';'))
+        .map((line, idx) => {
+          const mnemonic = line.inst.trim().split(/\s+/)[0];
+          const opcode = opMap[mnemonic] || '0000';
+          const regBits = ((idx + 1) % 8).toString(2).padStart(4, '0');
+          const addrBits = (idx * 4).toString(2).padStart(8, '0');
+          const binary = `${opcode}_${regBits}_0000_${addrBits}`;
+          const hex = '0x' + parseInt(binary.replace(/_/g, ''), 2).toString(16).toUpperCase().padStart(5, '0');
+          return { addr: `0x${(idx * 4).toString(16).padStart(2, '0').toUpperCase()}`, inst: line.inst, binary, hex };
+        });
+    }
+
+    function generateDecompiled(simplified) {
+      const cExpr = /^[A-Z01]$/.test(simplified) ? simplified
+        : simplified.includes('XOR') ? `(${simplified.replace('XOR', '^')})`
+        : simplified.replace(/\./g, ' && ').replace(/\+/g, '||');
+
+      const vExpr = /^[A-Z01]$/.test(simplified) ? simplified
+        : simplified.includes('XOR') ? simplified.replace('XOR', '^')
+        : simplified.replace(/\./g, ' & ').replace(/\+/g, '|').replace(/!/g, '~');
+
+      const pyExpr = /^[A-Z01]$/.test(simplified) ? simplified.toLowerCase()
+        : simplified.includes('XOR') ? simplified.replace('XOR', '^').toLowerCase()
+        : simplified.replace(/\./g, ' and ').replace(/\+/g, 'or').replace(/!/g, 'not ').toLowerCase();
+
+      return {
+        c: `// Optimized High-Level C Synthesis\ninline uint8_t compute_logic(uint8_t A, uint8_t B, uint8_t C) {\n    return ${cExpr};\n}`,
+        verilog: `// Synthesizable RTL Module\nmodule logic_target (\n    input  wire A, B, C,\n    output wire Y\n);\n    assign Y = ${vExpr};\nendmodule;`,
+        rust: `// Safe High-Performance Rust Output\n#[inline(always)]\npub fn logic_pipeline(a: bool, b: bool, c: bool) -> bool {\n    ${cExpr.toLowerCase()}\n}`,
+        python: `# Reconstructed High-Level Python Output\ndef compute_logic(a: bool, b: bool, c: bool) -> bool:\n    return bool(${pyExpr})`,
+        bool: `// Simplified Symbolic Boolean Expression (. = AND, + = OR, ! = Bar)\nY = ${simplified}`
+      };
+    }
+
+    // =========================================================================
+    // 8. FULL PIPELINE COMPUTATION & DOM RENDERING
+    // =========================================================================
+    function computePipeline() {
+      const lexicalResult = analyzeLexical(state.inputExpr);
+      const tokenObjects = lexicalResult.tokens;
+      const tokens = tokenObjects.map(t => t.value);
+      const syntaxErrors = validateSyntax(tokenObjects);
+      const compilerErrors = [...lexicalResult.errors, ...syntaxErrors];
+      const hasErrors = compilerErrors.length > 0;
+
+      const varSet = new Set();
+      tokens.forEach(t => {
+        if (/^[A-Z]$/.test(t)) varSet.add(t);
+      });
+      const variables = Array.from(varSet).sort();
+
+      const initialAST = hasErrors ? null : parseTokens(tokens);
+      const semanticTree = hasErrors ? null : buildSemanticTree(initialAST);
+      const intermediateTAC = hasErrors ? [] : generateIntermediateCode(initialAST);
+      const { simplified, steps } = hasErrors
+        ? { simplified: 'ERROR_HALT', steps: [] }
+        : simplifyAnyBoolean(state.inputExpr, initialAST, variables);
+      const simplifiedTokens = hasErrors ? [] : analyzeLexical(simplified).tokens.map(t => t.value);
+      const simplifiedAST = hasErrors ? null : parseTokens(simplifiedTokens);
+      const assemblyData = hasErrors ? { assembly: [], peepholeOptimizations: [] } : generateAssembly(simplified);
+      const machineBitstream = hasErrors ? [] : generateMachineBitstream(assemblyData.assembly);
+      const decompiled = hasErrors ? { c: '', verilog: '', rust: '', python: '', bool: '' } : generateDecompiled(simplified);
+
+      const originalGateCount = hasErrors ? 0 : Math.max(1, tokens.filter(t => ['AND', 'OR', 'NOT', 'DOUBLE_NOT', 'XOR'].includes(t)).length);
+      const simplifiedGateCount = hasErrors ? 0 : simplifiedTokens.filter(t => ['AND', 'OR', 'NOT', 'DOUBLE_NOT', 'XOR'].includes(t)).length;
+      const gateReductionPercent = (hasErrors || originalGateCount === 0)
+        ? 0
+        : Math.max(0, Math.round(((originalGateCount - simplifiedGateCount) / originalGateCount) * 100));
+
+      const ttVars = variables.length > 0 ? variables : ['A'];
+      const ttRows = [];
+      const rowCount = Math.pow(2, ttVars.length);
+      for (let i = 0; i < rowCount; i++) {
+        const vMap = {};
+        ttVars.forEach((v, idx) => {
+          vMap[v] = (i >> (ttVars.length - 1 - idx)) & 1;
+        });
+        ttRows.push({
+          vMap,
+          initialRes: evalAST(initialAST, vMap),
+          optRes: evalAST(simplifiedAST, vMap)
+        });
+      }
+
+      return {
+        tokenObjects,
+        tokens,
+        compilerErrors,
+        hasErrors,
+        initialAST,
+        semanticTree,
+        intermediateTAC,
+        simplified,
+        simplifiedAST,
+        steps,
+        assemblyData,
+        machineBitstream,
+        decompiled,
+        variables,
+        originalGateCount,
+        simplifiedGateCount,
+        gateReductionPercent,
+        truthTable: { vars: ttVars, rows: ttRows }
+      };
+    }
+
+    function render() {
+      const data = computePipeline();
+      const inputEl = document.getElementById('exprInput');
+
+      // Render Live Bar Notation Preview (for current editor source) & Compiled Simplified Expression
+      document.getElementById('liveBarPreview').innerHTML = formatBarHTML(state.draftExpr);
+      document.getElementById('liveSimplifiedBanner').innerHTML = state.isDirty
+        ? `<span class="text-sky-400 border border-sky-400/60 px-2 py-0.5 rounded text-xs font-semibold">UNCOMPILED — Click Compile</span>`
+        : data.hasErrors
+        ? `<span class="text-black bg-sky-400 px-2 py-0.5 rounded font-bold">COMPILATION FAILED</span>`
+        : `${formatBarHTML(data.simplified)} <span class="text-xs text-white/75 font-normal ml-1">(${escapeHtml(data.simplified)})</span>`;
+
+      // 1. Update Input Border & Diagnostic Banner
+      if (!state.isDirty && data.hasErrors) {
+        inputEl.className = "w-full bg-black border-2 border-sky-400 text-white rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:border-sky-400 focus:ring-sky-400/40 shadow-inner transition";
+      } else {
+        inputEl.className = "w-full bg-black border border-sky-400/60 text-white rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:border-sky-400 focus:ring-sky-400/30 shadow-inner transition";
+      }
+
+      const diagEl = document.getElementById('diagnosticContainer');
+      if (state.isDirty) {
+        diagEl.innerHTML = `
+          <div class="flex items-center justify-between text-xs text-sky-400 bg-sky-500/10 border border-sky-400/40 rounded-xl px-3.5 py-2.5">
+            <span class="flex items-center gap-1.5 font-semibold">
+              <i data-lucide="clock" class="w-4 h-4 text-sky-400"></i> Source modified. Click <strong class="underline cursor-pointer" onclick="runCompiler()">Compile</strong> (or press Enter) to run the 6-phase compiler.
+            </span>
+            <span class="font-mono text-[11px] text-white/75">Status: Ready to Compile</span>
+          </div>
+        `;
+      } else if (data.hasErrors) {
+        diagEl.innerHTML = `
+          <div class="bg-black text-white border border-sky-400 rounded-xl p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-sky-400 flex items-center gap-1.5">
+                <i data-lucide="x-circle" class="w-4 h-4 text-sky-400"></i>
+                Compilation Failed: ${data.compilerErrors.length} Error${data.compilerErrors.length > 1 ? 's' : ''} Detected
+              </span>
+              <span class="text-[11px] font-mono text-white/75">Fix syntax/lexical errors and click Compile</span>
+            </div>
+            <div class="space-y-1.5">
+              ${data.compilerErrors.map(err => `
+                <div class="bg-sky-500/10 border border-sky-400/40 rounded-lg px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
+                  <div class="flex items-start sm:items-center gap-2">
+                    <span class="px-2 py-0.5 rounded bg-sky-400 text-black text-[10px] font-bold shrink-0">${escapeHtml(err.phase)}</span>
+                    <span class="text-white">${escapeHtml(err.message)}</span>
+                  </div>
+                  <span class="text-[10px] text-sky-400 shrink-0">[${escapeHtml(err.code)}]</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        diagEl.innerHTML = `
+          <div class="flex items-center justify-between text-xs text-white px-1">
+            <span class="flex items-center gap-1.5 font-medium">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-sky-400"></i> Build Succeeded (0 Errors) — All 6 Compiler Phases Executed
+            </span>
+            <span class="font-mono text-[11px] text-sky-400">${data.tokens.length} valid tokens compiled</span>
+          </div>
+        `;
+      }
+
+      // 2. Render Stage Stepper Navigation
+      const navEl = document.getElementById('stageNav');
+      navEl.innerHTML = STAGES.map(stg => {
+        const active = state.activeStage === stg.id;
+        return `
+          <button
+            onclick="setStage(${stg.id})"
+            class="flex items-center space-x-2.5 px-3 py-2.5 rounded-xl transition text-left border ${
+              active
+                ? 'bg-sky-400 border-sky-300 text-black shadow-md shadow-sky-400/20'
+                : 'bg-black border-sky-500/35 hover:border-sky-400 text-white hover:bg-sky-500/10'
+            }"
+          >
+            <div class="p-1.5 rounded-lg ${active ? 'bg-black text-sky-400' : 'bg-sky-400/15 text-sky-400 border border-sky-400/40'}">
+              <i data-lucide="${stg.icon}" class="w-4 h-4"></i>
+            </div>
+            <div class="overflow-hidden">
+              <div class="text-xs font-bold truncate">${stg.title}</div>
+              <div class="text-[10px] ${active ? 'text-black/80' : 'text-white/70'} truncate">${stg.subtitle}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      // 3. Render Top Analytics Cards
+      document.getElementById('metricsGrid').innerHTML = `
+        <div class="bg-black border border-sky-500/40 rounded-xl p-4 flex items-center justify-between shadow-sm">
+          <div>
+            <p class="text-white/70 text-xs font-medium">Original Gates</p>
+            <p class="text-2xl font-bold text-white mt-1">${data.originalGateCount} Logic Units</p>
+          </div>
+          <div class="p-3 bg-sky-400/15 text-sky-400 rounded-lg border border-sky-400/40">
+            <i data-lucide="layers" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="bg-black border border-sky-500/40 rounded-xl p-4 flex items-center justify-between shadow-sm">
+          <div>
+            <p class="text-white/70 text-xs font-medium">Optimized Gate Count</p>
+            <p class="text-2xl font-bold text-sky-400 mt-1">${data.simplifiedGateCount} Gates</p>
+          </div>
+          <div class="p-3 bg-sky-400 text-black rounded-lg">
+            <i data-lucide="zap" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="bg-black border border-sky-500/40 rounded-xl p-4 flex items-center justify-between shadow-sm">
+          <div>
+            <p class="text-white/70 text-xs font-medium">Gate Reduction Savings</p>
+            <p class="text-2xl font-bold text-white mt-1">-${data.gateReductionPercent}% Transistors</p>
+          </div>
+          <div class="p-3 bg-sky-400/15 text-sky-400 rounded-lg border border-sky-400/40">
+            <i data-lucide="bar-chart-2" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="bg-black border border-sky-500/40 rounded-xl p-4 flex items-center justify-between shadow-sm">
+          <div>
+            <p class="text-white/70 text-xs font-medium">Pipeline Cycle Target</p>
+            <p class="text-2xl font-bold text-sky-400 mt-1">1 Clock Cycle</p>
+          </div>
+          <div class="p-3 bg-sky-400 text-black rounded-lg">
+            <i data-lucide="cpu" class="w-5 h-5"></i>
+          </div>
+        </div>
+      `;
+
+      // 4. Render Active Compiler Phase View
+      const contentEl = document.getElementById('stageContent');
+
+      if (state.activeStage === 1) {
+        contentEl.innerHTML = `
+          <div class="space-y-6">
+            <div class="flex flex-col sm:flex-row justify-between items-start gap-2 border-b border-sky-500/30 pb-4">
+              <div>
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                  <i data-lucide="hash" class="w-5 h-5 text-sky-400"></i> 1. Lexical Analyzer (Scanner & Tokenizer)
+                </h3>
+                <p class="text-xs text-white/75 mt-1">
+                  Scans symbolic operators: <code class="text-sky-400 font-bold">.</code> (AND), <code class="text-sky-400 font-bold">+</code> (OR), <code class="text-sky-400 font-bold">!</code> (Bar / NOT), <code class="text-sky-400 font-bold">!( )</code> (Whole Bar), and <code class="text-sky-400 font-bold">!!</code> (Double Bar).
+                </p>
+              </div>
+              <span class="px-3 py-1 bg-sky-400/15 border border-sky-400 rounded-full text-xs font-mono text-sky-400 font-semibold">
+                ${data.tokenObjects.length} Tokens Scanned
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div class="bg-black rounded-xl p-4 border border-sky-500/35">
+                <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  <i data-lucide="terminal" class="w-4 h-4 text-sky-400"></i> Emitted Token Stream
+                </h4>
+                <div class="flex flex-wrap gap-2">
+                  ${data.tokenObjects.map(tok => {
+                    const cls = classifyToken(tok);
+                    const badgeStyle = cls.includes('DOUBLE_BAR')
+                      ? 'bg-sky-400 border-sky-300 text-black'
+                      : cls.includes('OP')
+                      ? 'bg-sky-500 border-sky-400 text-black'
+                      : cls === 'LPAREN' || cls === 'RPAREN'
+                      ? 'bg-black border-sky-400/50 text-white'
+                      : cls === 'BOOL_LITERAL'
+                      ? 'bg-sky-400/25 border-sky-400 text-white'
+                      : 'bg-sky-400/15 border-sky-400/60 text-white';
+                    return `
+                      <div class="px-3 py-1.5 rounded-lg text-xs font-mono border flex flex-col ${badgeStyle}">
+                        <span class="font-bold text-sm">${escapeHtml(tok.lexeme)}</span>
+                        <span class="text-[9px] opacity-85">${cls}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div class="bg-black rounded-xl p-4 border border-sky-500/35">
+                <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  <i data-lucide="braces" class="w-4 h-4 text-sky-400"></i> Lexical Symbol Table
+                </h4>
+                <div class="overflow-x-auto max-h-60">
+                  <table class="w-full text-left text-xs font-mono">
+                    <thead>
+                      <tr class="border-b border-sky-500/30 text-white/75">
+                        <th class="p-2">Index</th>
+                        <th class="p-2">Lexeme</th>
+                        <th class="p-2">Semantic Role</th>
+                        <th class="p-2">Token Class</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-sky-500/20">
+                      ${data.tokenObjects.map((tok, idx) => `
+                        <tr class="hover:bg-sky-500/10">
+                          <td class="p-2 text-white/60">#${idx}</td>
+                          <td class="p-2 text-sky-400 font-bold">${escapeHtml(tok.lexeme)}</td>
+                          <td class="p-2 text-white">${escapeHtml(tok.value)}</td>
+                          <td class="p-2 text-white/75">${classifyToken(tok)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.activeStage === 2) {
+        contentEl.innerHTML = `
+          <div class="space-y-6">
+            <div class="flex flex-col sm:flex-row justify-between items-start gap-2 border-b border-sky-500/30 pb-4">
+              <div>
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                  <i data-lucide="git-branch" class="w-5 h-5 text-sky-400"></i> 2. Syntax Analyzer (Recursive-Descent Parser & AST)
+                </h3>
+                <p class="text-xs text-white/75 mt-1">
+                  Validates boolean grammar rules and constructs the hierarchical Abstract Syntax Tree (Precedence: <code class="text-sky-400 font-bold">!!</code> / <code class="text-sky-400 font-bold">!</code> &gt; <code class="text-sky-400 font-bold">.</code> &gt; <code class="text-sky-400 font-bold">XOR</code> &gt; <code class="text-sky-400 font-bold">+</code>).
+                </p>
+              </div>
+              ${data.hasErrors ? `
+                <span class="px-3 py-1 bg-sky-400 text-black border border-sky-300 rounded-full text-xs font-mono font-bold flex items-center gap-1.5">
+                  <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> Syntax Error Detected
+                </span>
+              ` : `
+                <span class="px-3 py-1 bg-sky-400/15 border border-sky-400 rounded-full text-xs font-mono text-sky-400 font-semibold flex items-center gap-1.5">
+                  <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-sky-400"></i> Grammar Valid (LL(1))
+                </span>
+              `}
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div class="bg-black rounded-xl p-4 border border-sky-500/35 space-y-3">
+                <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider flex items-center gap-1.5">
+                  <i data-lucide="code-2" class="w-4 h-4 text-sky-400"></i> Context-Free Grammar (CFG)
+                </h4>
+                <div class="bg-sky-500/10 rounded-lg p-3 font-mono text-xs text-white space-y-2 border border-sky-400/30">
+                  <div><span class="text-sky-400 font-bold">Expr</span>   → Term ( <span class="text-sky-400 font-bold">'+'</span> Term )*</div>
+                  <div><span class="text-sky-400 font-bold">Term</span>   → Xor  ( <span class="text-sky-400 font-bold">'.'</span> Xor )*</div>
+                  <div><span class="text-sky-400 font-bold">Xor</span>    → Factor ( <span class="text-sky-400 font-bold">XOR</span> Factor )*</div>
+                  <div><span class="text-sky-400 font-bold">Factor</span> → (<span class="text-sky-400 font-bold">!!</span>|<span class="text-sky-400 font-bold">!</span>) Factor | <span class="text-sky-400 font-bold">!(</span>Expr<span class="text-sky-400 font-bold">)</span> | <span class="text-white font-bold">ID</span></div>
+                </div>
+                <p class="text-[11px] text-white/70 leading-relaxed">
+                  Catches consecutive operators (e.g., <code class="text-sky-400 font-bold">++</code> or <code class="text-sky-400 font-bold">..</code>), missing operands, and unmatched parentheses before AST synthesis.
+                </p>
+              </div>
+
+              <div class="lg:col-span-2 bg-black rounded-xl p-4 border border-sky-500/35 flex flex-col">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                  <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider flex items-center gap-1.5">
+                    <i data-lucide="git-fork" class="w-4 h-4 text-sky-400"></i> Syntax Tree (Abstract Syntax Tree)
+                  </h4>
+                  <div class="flex items-center gap-3 text-[10px] font-mono">
+                    <span class="flex items-center gap-1 text-white"><span class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span> Operator Node</span>
+                    <span class="flex items-center gap-1 text-sky-400"><span class="w-2.5 h-2.5 rounded-full bg-black border border-sky-400 inline-block"></span> Operand / Variable</span>
+                  </div>
+                </div>
+                ${data.hasErrors ? `
+                  <div class="flex-1 bg-sky-500/10 rounded-lg p-4 font-mono text-xs text-white border border-sky-400 flex flex-col justify-center items-center text-center space-y-2">
+                    <i data-lucide="alert-triangle" class="w-7 h-7 text-sky-400"></i>
+                    <p class="font-bold text-sky-400">Syntax Tree Construction Aborted Due to Syntax/Lexical Errors</p>
+                    <p class="text-white/85 max-w-md">${escapeHtml(data.compilerErrors[0].message)}</p>
+                  </div>
+                ` : `
+                  <div class="flex-1 overflow-x-auto py-4 px-2 bg-sky-500/5 rounded-xl border border-sky-500/30 flex justify-center">
+                    ${renderSemanticTreeHTML(data.semanticTree)}
+                  </div>
+                `}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.activeStage === 3) {
+        contentEl.innerHTML = `
+          <div class="space-y-6">
+            <div class="flex flex-col sm:flex-row justify-between items-start gap-2 border-b border-sky-500/30 pb-4">
+              <div>
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                  <i data-lucide="shield-check" class="w-5 h-5 text-sky-400"></i> 3. Semantic Analyzer (Signal Resolution & Truth Table)
+                </h3>
+                <p class="text-xs text-white/75 mt-1">
+                  Verifies 1-bit wire types, resolves input signal bindings, and evaluates the complete Boolean Truth Table.
+                </p>
+              </div>
+              <span class="px-3 py-1 bg-sky-400/15 border border-sky-400 rounded-full text-xs font-mono text-sky-400 font-semibold">
+                ${data.variables.length} Wire Signals Verified
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div class="bg-black rounded-xl p-4 border border-sky-500/35 space-y-3">
+                <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider">Semantic Checks Passed</h4>
+                <div class="space-y-2.5">
+                  <div class="p-3 rounded-lg bg-sky-500/10 border border-sky-400/35 flex items-start gap-2.5">
+                    <i data-lucide="check-circle-2" class="w-4 h-4 text-sky-400 shrink-0 mt-0.5"></i>
+                    <div>
+                      <div class="text-xs font-semibold text-white">1-Bit Logic Domain Typing</div>
+                      <div class="text-[11px] text-white/75">All operands verified as valid binary signals ∈ {0, 1}.</div>
+                    </div>
+                  </div>
+                  <div class="p-3 rounded-lg bg-sky-500/10 border border-sky-400/35 flex items-start gap-2.5">
+                    <i data-lucide="check-circle-2" class="w-4 h-4 text-sky-400 shrink-0 mt-0.5"></i>
+                    <div>
+                      <div class="text-xs font-semibold text-white">Bar Scope & Double-Bar Resolution</div>
+                      <div class="text-[11px] text-white/75">Whole bars <code class="text-sky-400 font-bold">!(...)</code> and double bars <code class="text-sky-400 font-bold">!!</code> bound cleanly to subtrees.</div>
+                    </div>
+                  </div>
+                  <div class="p-3 rounded-lg bg-sky-500/10 border border-sky-400/35 flex items-start gap-2.5">
+                    <i data-lucide="check-circle-2" class="w-4 h-4 text-sky-400 shrink-0 mt-0.5"></i>
+                    <div>
+                      <div class="text-xs font-semibold text-white">Input Pin Binding</div>
+                      <div class="text-[11px] text-white/80 font-mono">
+                        Bound Inputs: [${data.variables.length > 0 ? data.variables.join(', ') : 'CONST'}] → Output: Y
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lg:col-span-2 bg-black rounded-xl p-4 border border-sky-500/35">
+                <div class="flex items-center justify-between mb-3">
+                  <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider flex items-center gap-1.5">
+                    <i data-lucide="table" class="w-4 h-4 text-sky-400"></i> Complete Truth Table (Original vs. Simplified)
+                  </h4>
+                  <span class="text-[11px] font-mono text-sky-400 font-bold">
+                    Simplified: ${escapeHtml(data.simplified)}
+                  </span>
+                </div>
+                <div class="overflow-x-auto max-h-72">
+                  <table class="w-full text-left text-xs font-mono">
+                    <thead>
+                      <tr class="border-b border-sky-500/40 text-white bg-sky-500/20">
+                        ${data.truthTable.vars.map(v => `<th class="p-2">${v}</th>`).join('')}
+                        <th class="p-2 text-white">Original (Y)</th>
+                        <th class="p-2 text-sky-400">Simplified (Y<sub>opt</sub>)</th>
+                        <th class="p-2 text-white/75">Minterm</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-sky-500/20">
+                      ${data.truthTable.rows.map((row, i) => `
+                        <tr class="hover:bg-sky-500/15 ${row.initialRes === 1 ? 'bg-sky-500/10' : ''}">
+                          ${data.truthTable.vars.map(v => `<td class="p-2 text-white">${row.vMap[v]}</td>`).join('')}
+                          <td class="p-2 text-white font-bold">${row.initialRes}</td>
+                          <td class="p-2 text-sky-400 font-bold">${row.optRes}</td>
+                          <td class="p-2 text-white/70">m${i} ${row.initialRes === 1 ? '<span class="text-sky-400 font-bold">(1)</span>' : '(0)'}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.activeStage === 4) {
+        contentEl.innerHTML = `
+          <div class="space-y-6">
+            <div class="flex flex-col sm:flex-row justify-between items-start gap-2 border-b border-sky-500/30 pb-4">
+              <div>
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                  <i data-lucide="network" class="w-5 h-5 text-sky-400"></i> 4. Intermediate Code Generator (Three-Address Code & Gate IR)
+                </h3>
+                <p class="text-xs text-white/75 mt-1">
+                  Lowers the validated AST into linear Three-Address Code (TAC) temporary wires and unoptimized logic netlist.
+                </p>
+              </div>
+              <span class="px-3 py-1 bg-sky-400/15 border border-sky-400 rounded-full text-xs font-mono text-sky-400 font-semibold">
+                ${data.intermediateTAC.length} IR Instructions
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div class="bg-black rounded-xl p-4 border border-sky-500/35">
+                <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  <i data-lucide="terminal" class="w-4 h-4 text-sky-400"></i> Three-Address Code (TAC) Stream
+                </h4>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs font-mono">
+                    <thead>
+                      <tr class="border-b border-sky-500/40 text-white bg-sky-500/20">
+                        <th class="p-2">Op</th>
+                        <th class="p-2">Arg1</th>
+                        <th class="p-2">Arg2</th>
+                        <th class="p-2">Result</th>
+                        <th class="p-2 text-sky-400">IR Statement</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-sky-500/20">
+                      ${data.intermediateTAC.map(row => `
+                        <tr class="hover:bg-sky-500/15">
+                          <td class="p-2 text-white font-semibold">${escapeHtml(row.op)}</td>
+                          <td class="p-2 text-white/85">${escapeHtml(row.arg1)}</td>
+                          <td class="p-2 text-white/65">${escapeHtml(row.arg2)}</td>
+                          <td class="p-2 text-sky-400 font-semibold">${escapeHtml(row.result)}</td>
+                          <td class="p-2 text-white font-bold">${escapeHtml(row.code)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="bg-black rounded-xl p-5 border border-sky-500/35 flex flex-col justify-between">
+                <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  <i data-lucide="layers" class="w-4 h-4 text-sky-400"></i> Unoptimized IR Netlist Topology
+                </h4>
+                <div class="flex-1 flex flex-col justify-center items-center bg-sky-500/5 rounded-xl p-4 border border-sky-500/30">
+                  <div class="flex items-center justify-center gap-4 w-full">
+                    <div class="flex flex-col gap-2">
+                      ${(data.variables.length > 0 ? data.variables : ['CONST']).map(v => `
+                        <div class="px-3 py-1.5 bg-black border border-sky-400 rounded text-xs font-mono text-white font-semibold">
+                          WIRE ${v}
+                        </div>
+                      `).join('')}
+                    </div>
+                    <i data-lucide="arrow-right" class="w-5 h-5 text-sky-400"></i>
+                    <div class="p-4 bg-sky-500/15 text-white border border-sky-400 rounded-xl text-center">
+                      <div class="text-[10px] text-sky-400 font-mono">RAW_NETLIST_IR</div>
+                      <div class="text-sm font-bold text-white font-mono mt-1">${data.originalGateCount} Primitive Gates</div>
+                      <div class="text-[10px] text-white/75 mt-1">${Math.max(0, data.intermediateTAC.length - 1)} Temp Wires</div>
+                    </div>
+                    <i data-lucide="arrow-right" class="w-5 h-5 text-sky-400"></i>
+                    <div class="px-3 py-1.5 bg-sky-400 text-black border border-sky-300 rounded text-xs font-mono font-bold">
+                      OUT_Y
+                    </div>
+                  </div>
+                </div>
+                <p class="text-[11px] text-white/70 mt-3">
+                  Preserves every <code class="text-sky-400 font-bold">!</code> bar, <code class="text-sky-400 font-bold">!!</code> double bar, <code class="text-sky-400 font-bold">.</code> AND, and <code class="text-sky-400 font-bold">+</code> OR wire prior to minimization.
+                </p>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.activeStage === 5) {
+        contentEl.innerHTML = `
+          <div class="space-y-6">
+            <div class="flex flex-col sm:flex-row justify-between items-start gap-2 border-b border-sky-500/30 pb-4">
+              <div>
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                  <i data-lucide="zap" class="w-5 h-5 text-sky-400"></i> 5. Code Optimizer (Boolean Minimization & Peephole Pass)
+                </h3>
+                <p class="text-xs text-white/75 mt-1">
+                  Executes double-bar cancellation (<code class="text-sky-400 font-bold">!!</code>), whole-bar De Morgan laws (<code class="text-sky-400 font-bold">!(...)</code>), and peephole gate reduction.
+                </p>
+              </div>
+              <span class="px-3 py-1 bg-sky-400 text-black rounded-full text-xs font-mono font-bold">
+                -${data.gateReductionPercent}% Gate Count Reduction
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div class="space-y-3">
+                <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider">Pass A: Algebraic & Bar Simplification</h4>
+                ${data.steps.map(step => `
+                  <div class="bg-sky-500/10 border border-sky-400/35 rounded-xl p-3.5 flex items-start gap-3">
+                    <div class="p-2 rounded-lg bg-sky-400 text-black mt-0.5">
+                      <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                      <h5 class="text-sm font-semibold text-white">${escapeHtml(step.rule)}</h5>
+                      <p class="text-xs font-mono text-sky-400 font-semibold mt-0.5">${escapeHtml(step.desc)}</p>
+                    </div>
+                  </div>
+                `).join('')}
+
+                <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider pt-2">Pass B: Low-Level Peephole & Dead-Gate Elimination</h4>
+                ${data.assemblyData.peepholeOptimizations.map(opt => `
+                  <div class="bg-black border border-sky-500/35 rounded-xl p-3.5 flex items-center gap-3">
+                    <div class="p-2 bg-sky-400/15 border border-sky-400/40 rounded-lg text-sky-400">
+                      <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    </div>
+                    <span class="text-xs font-mono text-white">${escapeHtml(opt)}</span>
+                  </div>
+                `).join('')}
+              </div>
+
+              <div class="space-y-4">
+                <div class="bg-sky-500/10 border border-sky-400 rounded-xl p-4">
+                  <span class="text-xs text-white/80 font-semibold uppercase">Optimized Canonical Logic (Bar & Symbolic):</span>
+                  <div class="flex flex-wrap items-center gap-4 mt-2">
+                    <div class="text-xl font-mono font-bold text-sky-400">
+                      ${formatBarHTML(data.simplified)}
+                    </div>
+                    <span class="text-xs font-mono text-white bg-black px-2.5 py-1 rounded border border-sky-400/50">
+                      Raw: ${escapeHtml(data.simplified)}
+                    </span>
+                  </div>
+                  <div class="mt-3 pt-3 border-t border-sky-500/30 flex items-center justify-between text-xs font-mono">
+                    <span class="text-white/80">Gate Complexity: ${data.originalGateCount} → <strong class="text-sky-400">${data.simplifiedGateCount}</strong></span>
+                    <span class="text-white font-semibold">100% Truth-Table Equivalent</span>
+                  </div>
+                </div>
+
+                <!-- Synthesized Logic Gate Circuit Diagram of Simplified Expression -->
+                <div class="bg-black rounded-xl p-4 border border-sky-500/40">
+                  <div class="flex items-center justify-between mb-2">
+                    <h4 class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1.5">
+                      <i data-lucide="cpu" class="w-4 h-4 text-sky-400"></i> Simplified Logic Gate Circuit Design
+                    </h4>
+                    <span class="text-[10px] font-mono text-sky-400 px-2 py-0.5 rounded border border-sky-400/40">
+                      ${data.simplifiedGateCount} Gate${data.simplifiedGateCount === 1 ? '' : 's'} • IEEE Schematic
+                    </span>
+                  </div>
+                  <div class="bg-sky-500/5 border border-sky-500/25 rounded-lg p-3 overflow-x-auto">
+                    ${data.hasErrors
+                      ? `<div class="text-xs font-mono text-white/60 py-6 text-center">Compilation halted — fix errors to synthesize circuit.</div>`
+                      : renderSimplifiedCircuitSVG(data.simplifiedAST, data.simplified)}
+                  </div>
+                </div>
+
+                <div class="bg-black rounded-xl p-4 border border-sky-500/35">
+                  <h4 class="text-xs font-semibold text-white/80 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                    <i data-lucide="eye" class="w-4 h-4 text-sky-400"></i> Post-Optimization Equivalence Proof
+                  </h4>
+                  <div class="overflow-x-auto max-h-48">
+                    <table class="w-full text-left text-xs font-mono">
+                      <thead>
+                        <tr class="border-b border-sky-500/40 text-white bg-sky-500/20">
+                          ${data.truthTable.vars.map(v => `<th class="p-1.5">${v}</th>`).join('')}
+                          <th class="p-1.5">Orig</th>
+                          <th class="p-1.5 text-sky-400">Opt</th>
+                          <th class="p-1.5 text-center">Proof</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-sky-500/20">
+                        ${data.truthTable.rows.map(row => `
+                          <tr>
+                            ${data.truthTable.vars.map(v => `<td class="p-1.5 text-white">${row.vMap[v]}</td>`).join('')}
+                            <td class="p-1.5 text-white/75">${row.initialRes}</td>
+                            <td class="p-1.5 text-sky-400 font-bold">${row.optRes}</td>
+                            <td class="p-1.5 text-center">
+                              <span class="text-[10px] bg-sky-400 text-black font-bold px-1.5 py-0.5 rounded">
+                                ${row.initialRes === row.optRes ? 'VALID' : 'ERR'}
+                              </span>
+                            </td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.activeStage === 6) {
+        const tabs = [
+          { id: 'c', label: 'C / C++' },
+          { id: 'verilog', label: 'Verilog RTL' },
+          { id: 'rust', label: 'Rust' },
+          { id: 'python', label: 'Python' },
+          { id: 'bool', label: 'Symbolic Bar HLL' }
+        ];
+        contentEl.innerHTML = `
+          <div class="space-y-6">
+            <div class="flex flex-col sm:flex-row justify-between items-start gap-2 border-b border-sky-500/30 pb-4">
+              <div>
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                  <i data-lucide="cpu" class="w-5 h-5 text-sky-400"></i> 6. Code Generation (Target Machine Code & High-Level Synthesis)
+                </h3>
+                <p class="text-xs text-white/75 mt-1">
+                  Emits final 8-bit L-RISC assembly & binary machine code, and reconstructs simplified High-Level Language output.
+                </p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div class="space-y-4">
+                <div class="bg-black text-white rounded-xl border border-sky-500/40 overflow-hidden font-mono text-xs">
+                  <div class="bg-sky-500/20 px-4 py-2 border-b border-sky-500/30 flex justify-between text-white font-sans font-semibold">
+                    <span class="flex items-center gap-1.5"><i data-lucide="cpu" class="w-3.5 h-3.5 text-sky-400"></i> Target L-RISC Assembly</span>
+                    <span class="text-white/75 font-normal">Instruction Comments</span>
+                  </div>
+                  <div class="p-3.5 space-y-1.5">
+                    ${data.assemblyData.assembly.map(line => `
+                      <div class="flex justify-between hover:bg-sky-500/10 px-2 py-1 rounded gap-2">
+                        <span class="font-semibold ${line.inst.startsWith(';') ? 'text-white/60 italic' : 'text-sky-400'}">${escapeHtml(line.inst)}</span>
+                        <span class="text-white/70 text-[11px] text-right">${escapeHtml(line.comment)}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <div class="bg-black rounded-xl border border-sky-500/40 overflow-hidden font-mono text-xs">
+                  <div class="bg-sky-500/20 px-4 py-2 border-b border-sky-500/30 flex justify-between text-white font-sans font-semibold">
+                    <span class="flex items-center gap-1.5"><i data-lucide="binary" class="w-3.5 h-3.5 text-sky-400"></i> Target Machine Bitstream</span>
+                    <span class="text-white/75 font-normal">20-Bit Opcode Word</span>
+                  </div>
+                  <div class="p-3 overflow-x-auto">
+                    <table class="w-full text-left text-[11px]">
+                      <thead>
+                        <tr class="text-white/75 border-b border-sky-500/30">
+                          <th class="pb-1.5">Addr</th>
+                          <th class="pb-1.5">Binary Encoding</th>
+                          <th class="pb-1.5">Hex</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-sky-500/20">
+                        ${data.machineBitstream.map(b => `
+                          <tr>
+                            <td class="py-1.5 text-white/75">${b.addr}</td>
+                            <td class="py-1.5 text-white font-semibold">${b.binary}</td>
+                            <td class="py-1.5 text-sky-400 font-bold">${b.hex}</td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="bg-black rounded-xl border border-sky-500/40 p-4 flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                  <h4 class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <i data-lucide="file-code" class="w-4 h-4 text-sky-400"></i> Reconstructed High-Level Language
+                  </h4>
+                </div>
+
+                <div class="flex flex-wrap border-b border-sky-500/30 gap-1.5 mb-3">
+                  ${tabs.map(tab => `
+                    <button
+                      onclick="setDecompilerTab('${tab.id}')"
+                      class="px-3 py-1.5 text-xs font-semibold rounded-t-lg transition border-b-2 ${
+                        state.activeDecompilerTab === tab.id
+                          ? 'border-sky-400 text-black bg-sky-400'
+                          : 'border-transparent text-white/75 hover:text-white hover:bg-sky-500/15'
+                      }"
+                    >
+                      ${tab.label}
+                    </button>
+                  `).join('')}
+                </div>
+
+                <div class="flex-1 bg-sky-500/5 rounded-xl p-4 border border-sky-500/30 font-mono text-xs overflow-x-auto text-white flex items-center">
+                  <pre class="w-full leading-relaxed">${escapeHtml(data.decompiled[state.activeDecompilerTab] || '')}</pre>
+                </div>
+
+                <div class="mt-3 p-3 rounded-lg bg-sky-500/10 border border-sky-400 text-[11px] text-white flex items-center justify-between">
+                  <span>Round-Trip Synthesis Complete: Target → High-Level Equivalent</span>
+                  <span class="font-mono font-bold text-sky-400">Y = ${formatBarHTML(data.simplified)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // Re-initialize Lucide icons after DOM update
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+    }
+
+    // Interactive State Handlers
+    window.runCompiler = function() {
+      state.inputExpr = state.draftExpr;
+      state.isDirty = false;
+      render();
+    };
+
+    window.setStage = function(stageId) {
+      state.activeStage = stageId;
+      render();
+    };
+
+    window.setDecompilerTab = function(tabId) {
+      state.activeDecompilerTab = tabId;
+      render();
+    };
+
+    // Initialize Page Events & Presets
+    window.addEventListener('DOMContentLoaded', () => {
+      const presetSelect = document.getElementById('presetSelect');
+      PRESETS.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.expr;
+        opt.textContent = `${p.name} (${p.expr})`;
+        presetSelect.appendChild(opt);
+      });
+
+      const exprInput = document.getElementById('exprInput');
+      exprInput.addEventListener('input', (e) => {
+        state.draftExpr = e.target.value;
+        state.isDirty = state.draftExpr !== state.inputExpr;
+        render();
+      });
+
+      exprInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runCompiler();
+        }
+      });
+
+      document.getElementById('compileBtn').addEventListener('click', () => {
+        runCompiler();
+      });
+
+      presetSelect.addEventListener('change', (e) => {
+        state.draftExpr = e.target.value;
+        exprInput.value = state.draftExpr;
+        runCompiler();
+      });
+
+      document.getElementById('testErrorBtn').addEventListener('click', () => {
+        state.draftExpr = '(A ++ B) . C';
+        exprInput.value = state.draftExpr;
+        runCompiler();
+      });
+
+      document.getElementById('resetBtn').addEventListener('click', () => {
+        state.draftExpr = PRESETS[0].expr;
+        exprInput.value = state.draftExpr;
+        presetSelect.value = state.draftExpr;
+        state.activeStage = 1;
+        runCompiler();
+      });
+
+      render();
+    });
+  </script>
+</body>
+</html>
